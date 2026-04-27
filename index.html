@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>IDML Field Mapper</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f1117;color:#e1e4e8;min-height:100vh;padding:24px}
+h1{font-size:1.3rem;font-weight:700;color:#fff;margin-bottom:4px}
+.sub{font-size:.82rem;color:#8b949e;margin-bottom:24px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:20px;margin-bottom:16px}
+.card h2{font-size:.9rem;font-weight:600;color:#58a6ff;margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em}
+.drop-zone{border:2px dashed #30363d;border-radius:8px;padding:36px;text-align:center;cursor:pointer;transition:all .2s;background:#0d1117}
+.drop-zone:hover,.drop-zone.drag{border-color:#58a6ff;background:#131a2e}
+.drop-zone input{display:none}
+.drop-icon{font-size:2rem;margin-bottom:8px}
+.drop-label{font-size:.9rem;color:#8b949e}
+.drop-label span{color:#58a6ff;font-weight:600}
+.file-queue{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.file-row{display:flex;align-items:center;gap:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:.82rem;flex-wrap:wrap}
+.file-row.has-err{border-color:#f8514966}
+.fname{flex:1;color:#e1e4e8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:100px}
+.fstatus{font-size:.72rem;padding:2px 8px;border-radius:10px;font-weight:600;flex-shrink:0;white-space:nowrap}
+.fstatus.pending{background:#21262d;color:#8b949e}
+.fstatus.parsing{background:#2d2a00;color:#e3b341}
+.fstatus.ready{background:#0d2818;color:#3fb950}
+.fstatus.mapping{background:#0c1e3e;color:#58a6ff}
+.fstatus.done{background:#0d2818;color:#3fb950}
+.fstatus.err{background:#2d0f0f;color:#f85149}
+.frecords{font-size:.72rem;color:#8b949e;flex-shrink:0}
+.fdel{background:none;border:none;color:#484f58;cursor:pointer;font-size:.9rem;padding:0 2px;flex-shrink:0}
+.fdel:hover{color:#f85149}
+.ferr-msg{width:100%;font-size:.72rem;color:#f85149;padding:2px 0 2px 22px;font-family:monospace;word-break:break-all}
+.field-list{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;max-height:320px;overflow-y:auto;padding-right:4px}
+.field-item{display:flex;align-items:center;gap:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:7px 10px;transition:border-color .15s}
+.field-item.is-keyword{border-color:#3fb950}
+.field-item.is-project{border-color:#9e6a03;background:#1a1400}
+.drag-handle{color:#484f58;cursor:grab;font-size:1rem;flex-shrink:0}
+.field-name{flex:1;font-size:.85rem;color:#e1e4e8;background:transparent;border:none;outline:none;min-width:0}
+.field-name:focus{color:#fff}
+.kw-toggle,.proj-toggle{display:flex;align-items:center;gap:5px;font-size:.75rem;cursor:pointer;flex-shrink:0;user-select:none}
+.kw-toggle{color:#8b949e}.kw-toggle input{accent-color:#3fb950;cursor:pointer;width:13px;height:13px}.kw-toggle.on{color:#3fb950;font-weight:600}
+.proj-toggle{color:#8b949e}.proj-toggle input{accent-color:#e3b341;cursor:pointer;width:13px;height:13px}.proj-toggle.on{color:#e3b341;font-weight:600}
+.del-btn{background:none;border:none;color:#484f58;cursor:pointer;font-size:1rem;padding:0 2px;line-height:1;flex-shrink:0}
+.del-btn:hover{color:#f85149}
+.add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.add-input{flex:1;min-width:140px;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:7px 10px;color:#e1e4e8;font-size:.85rem;outline:none}
+.add-input:focus{border-color:#58a6ff}
+.add-input::placeholder{color:#484f58}
+.btn{display:inline-flex;align-items:center;gap:6px;background:#238636;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:.85rem;font-weight:600;cursor:pointer;transition:background .2s;white-space:nowrap}
+.btn:hover{background:#2ea043}.btn:disabled{background:#21262d;color:#484f58;cursor:not-allowed}
+.btn-sm{padding:6px 12px;font-size:.78rem}
+.btn-secondary{background:#21262d;border:1px solid #30363d}.btn-secondary:hover{background:#30363d}
+.btn-blue{background:#1f6feb}.btn-blue:hover{background:#388bfd}
+.btn-amber{background:#9e6a03;border:1px solid #e3b341}.btn-amber:hover{background:#b07a04}
+.btn-red{background:#6e1a1a;border:1px solid #f85149}.btn-red:hover{background:#8a2020}
+.btn-purple{background:#3d1f7a;border:1px solid #bc8cff}.btn-purple:hover{background:#4e2a9e}
+.status{font-size:.82rem;color:#8b949e;margin-top:10px;min-height:18px}
+.status.ok{color:#3fb950}.status.err{color:#f85149}.status.loading{color:#e3b341}
+.progress-wrap{margin-top:10px}
+.progress-label{font-size:.75rem;color:#8b949e;margin-bottom:4px}
+.progress{height:6px;background:#21262d;border-radius:3px;overflow:hidden}
+.progress-bar{height:100%;background:#58a6ff;border-radius:3px;transition:width .3s}
+.diag-list{display:flex;flex-direction:column;gap:8px}
+.diag-item{background:#0d1117;border:1px solid #f8514944;border-radius:8px;overflow:hidden}
+.diag-header{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;user-select:none}
+.diag-header:hover{background:#130a0a}
+.diag-fname{flex:1;font-size:.83rem;color:#f85149;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diag-badge{font-size:.72rem;padding:2px 8px;border-radius:10px;background:#2d0f0f;color:#f85149;flex-shrink:0}
+.diag-chevron{color:#484f58;font-size:.8rem;transition:transform .2s;flex-shrink:0}
+.diag-body{display:none;padding:12px 14px;border-top:1px solid #2d0f0f}
+.diag-body.open{display:block}
+.diag-section{margin-bottom:10px}
+.diag-section-label{font-size:.72rem;font-weight:600;color:#8b949e;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.diag-value{font-size:.78rem;color:#c9d1d9;font-family:monospace;background:#0a0a0a;border:1px solid #21262d;border-radius:4px;padding:8px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow-y:auto}
+.diag-value.err-val{color:#f85149}
+.sheet-wrap{overflow:auto;border:1px solid #30363d;border-radius:8px;margin-bottom:14px;max-height:520px}
+table{border-collapse:collapse;min-width:100%;font-size:.8rem}
+thead{position:sticky;top:0;z-index:2}
+thead th{background:#1c2128;color:#8b949e;font-weight:600;padding:9px 14px;text-align:left;border-bottom:2px solid #30363d;border-right:1px solid #21262d;white-space:nowrap;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
+thead th.kw-col{color:#3fb950;border-bottom-color:#238636}
+thead th.proj-col{color:#e3b341;border-bottom-color:#9e6a03}
+thead th.meta-col{color:#58a6ff}
+thead th:last-child{border-right:none}
+tbody tr{background:#0d1117}tbody tr:nth-child(even){background:#0f1318}tbody tr:hover{background:#131a2e}
+tbody tr.first-of-file td{border-top:2px solid #30363d}
+tbody tr.emp-proj-row td{background:#0d1007}tbody tr.emp-proj-row:hover td{background:#111a0d}
+tbody td{padding:9px 14px;border-bottom:1px solid #21262d;border-right:1px solid #1c2128;color:#c9d1d9;vertical-align:top;max-width:240px;word-break:break-word;line-height:1.45}
+tbody td.kw-cell{color:#3fb950;font-weight:500}tbody td.proj-cell{color:#e3b341}
+tbody td.empty-cell{color:#484f58;font-style:italic}
+tbody td.file-col{color:#58a6ff;font-weight:600;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+tbody td.rec-col{color:#484f58;font-size:.75rem;text-align:center;white-space:nowrap}
+tbody td.type-col-project{color:#58a6ff;font-size:.75rem;font-weight:600}
+tbody td.type-col-employee{color:#bc8cff;font-size:.75rem;font-weight:600}
+.legend{font-size:.75rem;color:#484f58;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px}
+.tabs{display:flex;gap:4px;margin-bottom:14px;flex-wrap:wrap}
+.tab{background:#21262d;border:1px solid #30363d;border-radius:6px;padding:6px 14px;font-size:.82rem;cursor:pointer;color:#8b949e;transition:all .2s}
+.tab.active{background:#58a6ff;border-color:#58a6ff;color:#0d1117;font-weight:600}
+.raw-section{max-height:260px;overflow-y:auto;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:12px;font-size:.75rem;color:#8b949e;font-family:monospace;white-space:pre-wrap;word-break:break-word}
+.export-row{display:flex;gap:8px;flex-wrap:wrap}
+.hint{font-size:.75rem;color:#484f58;margin-top:8px}
+.summary-bar{display:flex;gap:16px;font-size:.8rem;color:#8b949e;margin-bottom:12px;flex-wrap:wrap}
+.summary-bar b{color:#e1e4e8}
+.section-label{font-size:.78rem;font-weight:600;color:#484f58;text-transform:uppercase;letter-spacing:.06em;margin:10px 0 6px;padding-left:2px}
+.adjust-area{width:100%;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px;color:#e1e4e8;font-size:.85rem;outline:none;resize:vertical;min-height:72px;font-family:inherit}
+.adjust-area:focus{border-color:#58a6ff}
+.adjust-area::placeholder{color:#484f58}
+.adjust-log{max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.adjust-msg{font-size:.8rem;padding:8px 12px;border-radius:6px;line-height:1.5}
+.adjust-msg.user{background:#1f2d3d;color:#79c0ff;text-align:right}
+.adjust-msg.ai{background:#0d2818;color:#c9d1d9}
+.adjust-msg.err{background:#2d0f0f;color:#f85149}
+</style>
+</head>
+<body>
+<h1>📐 IDML AI Field Mapper</h1>
+<p class="sub">Project sheets & employee resumes — multi-record, per-project experience rows, diagnostics & AI adjustments.</p>
+
+<div class="card">
+  <h2>1 · Upload IDML Files</h2>
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept=".idml" multiple/>
+    <div class="drop-icon">📂</div>
+    <div class="drop-label">Drag & drop <span>one or more .idml files</span>, or <span>click to browse</span></div>
+  </div>
+  <div class="file-queue" id="fileQueue"></div>
+  <div class="status" id="fileStatus"></div>
+</div>
+
+<div class="card">
+  <h2>2 · Define Fields &amp; Keywords</h2>
+  <div class="section-label">Fields</div>
+  <div class="field-list" id="fieldList"></div>
+  <div class="add-row">
+    <input class="add-input" id="newFieldInput" placeholder="New field name..."/>
+    <button class="btn btn-blue btn-sm" id="addFieldBtn">+ Add Field</button>
+    <button class="btn btn-amber btn-sm" id="addProjFieldBtn">+ Add Project-Exp Field</button>
+    <button class="btn btn-secondary btn-sm" id="resetBtn">↺ Reset</button>
+  </div>
+  <div class="hint" style="margin-top:8px">🟢 <b>Keyword</b> = highlighted &nbsp;|&nbsp; 🟡 <b>Proj-Exp</b> = per-project row in employee docs</div>
+</div>
+
+<div class="card">
+  <h2>3 · Extract &amp; Map</h2>
+  <button class="btn" id="runBtn" disabled>✨ Run AI Mapping</button>
+  <div class="progress-wrap" id="progressWrap" style="display:none">
+    <div class="progress-label" id="progressLabel"></div>
+    <div class="progress"><div class="progress-bar" id="progressBar" style="width:0%"></div></div>
+  </div>
+  <div class="status" id="runStatus"></div>
+</div>
+
+<div class="card" id="resultsCard" style="display:none">
+  <h2>4 · Results</h2>
+  <div class="tabs">
+    <div class="tab active" id="tabSheet" onclick="showTab('sheet')">📊 Spreadsheet</div>
+    <div class="tab" id="tabDiag" onclick="showTab('diag')">🔴 Failures <span id="failBadge"></span></div>
+    <div class="tab" id="tabAdjust" onclick="showTab('adjust')">✏️ AI Adjustments</div>
+    <div class="tab" id="tabRaw" onclick="showTab('raw')">📄 Raw Text</div>
+  </div>
+
+  <div id="sheetView">
+    <div class="summary-bar" id="summaryBar"></div>
+    <div class="legend">
+      <span>🔵 File col</span><span>🟢 Keyword</span><span>🟡 Proj-exp</span>
+      <span style="color:#bc8cff">■ Employee rows</span><span style="color:#3fb950">■ Project rows</span>
+      <span>Bold line = new file</span>
+    </div>
+    <div class="sheet-wrap"><table id="resultTable"><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table></div>
+    <div class="export-row">
+      <button class="btn btn-secondary btn-sm" id="exportCsvBtn">⬇ Export CSV</button>
+      <button class="btn btn-secondary btn-sm" id="exportJsonBtn">⬇ Export JSON</button>
+    </div>
+  </div>
+
+  <div id="diagView" style="display:none">
+    <div class="status" id="diagSummary" style="margin-bottom:12px"></div>
+    <div class="diag-list" id="diagList"></div>
+    <div style="margin-top:12px"><button class="btn btn-red btn-sm" id="retryAllBtn">↺ Retry All Failed</button></div>
+  </div>
+
+  <div id="adjustView" style="display:none">
+    <div style="font-size:.82rem;color:#8b949e;margin-bottom:10px">Describe a change to apply — e.g. <em>"Capitalize all City values"</em>, <em>"Infer State from City where blank"</em>.</div>
+    <textarea class="adjust-area" id="adjustInput" placeholder="e.g. Fill in missing State values based on City where possible..."></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-purple btn-sm" id="adjustBtn">✨ Apply Adjustment</button>
+      <button class="btn btn-secondary btn-sm" id="undoBtn" disabled>↩ Undo Last</button>
+      <div class="status" id="adjustStatus" style="margin-top:0;flex:1"></div>
+    </div>
+    <div class="adjust-log" id="adjustLog"></div>
+  </div>
+
+  <div id="rawView" style="display:none">
+    <div style="margin-bottom:8px;font-size:.82rem;color:#8b949e">Select a file:</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px" id="rawFileTabs"></div>
+    <div class="raw-section" id="rawText"></div>
+  </div>
+</div>
+
+<script>
+// ── API endpoint — points to Vercel serverless function ────
+const API_URL = "/api/map";
+
+const DEFAULT_FIELDS = [
+  {name:"Doc Type",keyword:false,projectField:false},
+  {name:"Project Name",keyword:false,projectField:false},
+  {name:"Client",keyword:true,projectField:false},
+  {name:"State",keyword:true,projectField:false},
+  {name:"City",keyword:true,projectField:false},
+  {name:"Size",keyword:false,projectField:false},
+  {name:"Description",keyword:false,projectField:false},
+  {name:"Project Highlights",keyword:false,projectField:false},
+  {name:"Awards/Recognition",keyword:false,projectField:false},
+  {name:"Construction Manager",keyword:false,projectField:false},
+  {name:"Theater Consultant",keyword:false,projectField:false},
+  {name:"AV Consultant",keyword:false,projectField:false},
+  {name:"Acoustical Consultant",keyword:false,projectField:false},
+  {name:"MEP Engineer",keyword:false,projectField:false},
+  {name:"Civil Engineer",keyword:false,projectField:false},
+  {name:"Notable Quote",keyword:false,projectField:false},
+  {name:"Project Cost",keyword:false,projectField:false},
+  {name:"Completion Date",keyword:false,projectField:false},
+  {name:"Employee Name",keyword:false,projectField:false},
+  {name:"Employee Title",keyword:false,projectField:false},
+  {name:"Years of Experience",keyword:false,projectField:false},
+  {name:"Education",keyword:false,projectField:false},
+  {name:"Certifications/Licenses",keyword:false,projectField:false},
+  {name:"Exp Project Name",keyword:false,projectField:true},
+  {name:"Exp Client",keyword:false,projectField:true},
+  {name:"Exp Project Cost",keyword:false,projectField:true},
+  {name:"Exp Duration",keyword:false,projectField:true},
+  {name:"Exp Role on Project",keyword:false,projectField:true},
+  {name:"Exp Project Highlights",keyword:false,projectField:true},
+];
+
+let fields = DEFAULT_FIELDS.map(f=>({...f}));
+let fileQueue = [];
+let dragSrc = null;
+let undoStack = [];
+
+function renderFields(){
+  const list=document.getElementById("fieldList"); list.innerHTML="";
+  fields.forEach((f,i)=>{
+    const div=document.createElement("div");
+    div.className="field-item"+(f.keyword?" is-keyword":"")+(f.projectField?" is-project":"");
+    div.draggable=true;
+    div.innerHTML=`<span class="drag-handle">⠿</span>
+      <input class="field-name" value="${esc(f.name)}" placeholder="Field name"/>
+      <label class="kw-toggle ${f.keyword?'on':''}"><input type="checkbox" ${f.keyword?"checked":""} data-t="kw"/> Keyword</label>
+      <label class="proj-toggle ${f.projectField?'on':''}"><input type="checkbox" ${f.projectField?"checked":""} data-t="pj"/> Proj-Exp</label>
+      <button class="del-btn">✕</button>`;
+    div.querySelector(".field-name").addEventListener("input",e=>fields[i].name=e.target.value);
+    div.querySelector("[data-t='kw']").addEventListener("change",e=>{fields[i].keyword=e.target.checked;renderFields();});
+    div.querySelector("[data-t='pj']").addEventListener("change",e=>{fields[i].projectField=e.target.checked;renderFields();});
+    div.querySelector(".del-btn").addEventListener("click",()=>{fields.splice(i,1);renderFields();});
+    div.addEventListener("dragstart",()=>dragSrc=i);
+    div.addEventListener("dragover",e=>e.preventDefault());
+    div.addEventListener("drop",e=>{e.preventDefault();if(dragSrc!==null&&dragSrc!==i){const a=fields.splice(dragSrc,1)[0];fields.splice(i,0,a);dragSrc=null;renderFields();}});
+    list.appendChild(div);
+  });
+}
+document.getElementById("resetBtn").addEventListener("click",()=>{fields=DEFAULT_FIELDS.map(f=>({...f}));renderFields();});
+document.getElementById("addFieldBtn").addEventListener("click",()=>addFieldFn(false));
+document.getElementById("addProjFieldBtn").addEventListener("click",()=>addFieldFn(true));
+document.getElementById("newFieldInput").addEventListener("keydown",e=>{if(e.key==="Enter")addFieldFn(false);});
+function addFieldFn(isProj){
+  const inp=document.getElementById("newFieldInput"),n=inp.value.trim();
+  if(!n)return; fields.push({name:n,keyword:false,projectField:!!isProj}); inp.value=""; renderFields();
+  document.getElementById("fieldList").scrollTop=9999;
+}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");}
+
+const dz=document.getElementById("dropZone"),fi=document.getElementById("fileInput");
+dz.addEventListener("click",()=>fi.click());
+dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("drag");});
+dz.addEventListener("dragleave",()=>dz.classList.remove("drag"));
+dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("drag");handleFiles(e.dataTransfer.files);});
+fi.addEventListener("change",()=>handleFiles(fi.files));
+
+async function handleFiles(files){
+  const newFiles=Array.from(files).filter(f=>f.name.endsWith(".idml"));
+  if(!newFiles.length){setStatus("fileStatus","❌ Please upload .idml files","err");return;}
+  for(const file of newFiles){
+    if(fileQueue.find(q=>q.name===file.name))continue;
+    const entry={name:file.name,rawText:"",status:"parsing",parseError:null,mapError:null,mapRawResponse:null,rows:[]};
+    fileQueue.push(entry); renderQueue();
+    await parseIDML(file,entry);
+  }
+  renderQueue();
+  const ready=fileQueue.filter(f=>f.status==="ready").length;
+  setStatus("fileStatus",`✅ ${ready} file(s) ready`,"ok");
+  document.getElementById("runBtn").disabled=ready===0;
+}
+
+async function parseIDML(file,entry){
+  try{
+    const zip=await JSZip.loadAsync(file);
+    const storyFiles=Object.keys(zip.files).filter(n=>n.startsWith("Stories/")&&n.endsWith(".xml"));
+    const spreadFiles=Object.keys(zip.files).filter(n=>n.startsWith("Spreads/")&&n.endsWith(".xml"));
+    if(!storyFiles.length){entry.status="err";entry.parseError="No Stories/ XML files found. File may be corrupt.";return;}
+    const storyTexts={};
+    for(const sf of storyFiles){
+      const xml=await zip.files[sf].async("string");
+      const doc=new DOMParser().parseFromString(xml,"text/xml");
+      if(doc.querySelector("parsererror")){entry.status="err";entry.parseError=`XML parse error in ${sf}`;return;}
+      const txt=Array.from(doc.querySelectorAll("Content")).map(c=>c.textContent.trim()).filter(Boolean).join(" ");
+      if(txt){const id=sf.replace("Stories/Story_","").replace(".xml","");storyTexts[id]=txt;}
+    }
+    if(!Object.keys(storyTexts).length){entry.status="err";entry.parseError="No text content found in any Story frame.";return;}
+    const offIds=new Set();
+    for(const sf of spreadFiles){
+      const xml=await zip.files[sf].async("string");
+      const doc=new DOMParser().parseFromString(xml,"text/xml");
+      let pl=Infinity;
+      doc.querySelectorAll("Page").forEach(p=>{const g=p.getAttribute("GeometricBounds");if(g){const pts=g.split(" ").map(Number);if(pts[1]<pl)pl=pts[1];}});
+      doc.querySelectorAll("TextFrame").forEach(fr=>{const g=fr.getAttribute("GeometricBounds"),sid=fr.getAttribute("ParentStory");if(g&&sid){const pts=g.split(" ").map(Number);if(pts[3]<pl-5)offIds.add(sid);}});
+    }
+    const on=[],off=[];
+    Object.entries(storyTexts).forEach(([id,txt])=>{(offIds.has(id)?off:on).push(txt);});
+    entry.rawText=[on.length?"=== ON-CANVAS TEXT ===\n"+on.join("\n\n"):"",off.length?"=== OFF-CANVAS TEXT ===\n"+off.join("\n\n"):""].filter(Boolean).join("\n\n");
+    entry.status="ready";
+  }catch(e){entry.status="err";entry.parseError="Parse exception: "+e.message;}
+}
+
+function renderQueue(){
+  const q=document.getElementById("fileQueue"); q.innerHTML="";
+  const labels={pending:"Pending",parsing:"Parsing…",ready:"Ready",mapping:"Mapping…",done:"Done",err:"Error"};
+  fileQueue.forEach((f,i)=>{
+    const div=document.createElement("div");
+    div.className="file-row"+(f.status==="err"?" has-err":"");
+    const rowLabel=f.rows.length>0?`${f.rows.length} row${f.rows.length>1?"s":""}` :"";
+    div.innerHTML=`<span class="fname" title="${esc(f.name)}">📄 ${esc(f.name)}</span>
+      ${rowLabel?`<span class="frecords">${rowLabel}</span>`:""}
+      <span class="fstatus ${f.status}">${labels[f.status]||f.status}</span>
+      <button class="fdel">✕</button>
+      ${f.status==="err"?`<div class="ferr-msg">⚠ ${esc((f.parseError||f.mapError||"Unknown error").slice(0,120))}</div>`:""}`;
+    div.querySelector(".fdel").addEventListener("click",()=>removeFile(i));
+    q.appendChild(div);
+  });
+}
+function removeFile(i){
+  fileQueue.splice(i,1); renderQueue();
+  document.getElementById("runBtn").disabled=fileQueue.filter(f=>f.status==="ready"||f.status==="done").length===0;
+  if(!fileQueue.length)setStatus("fileStatus","","");
+}
+
+document.getElementById("runBtn").addEventListener("click",()=>runMappings(fileQueue.filter(f=>f.status==="ready"||f.status==="done")));
+document.getElementById("retryAllBtn").addEventListener("click",()=>{
+  const failed=fileQueue.filter(f=>f.status==="err"&&f.rawText);
+  if(!failed.length){alert("No failed files with parsed text to retry.");return;}
+  failed.forEach(f=>{f.status="ready";f.mapError=null;f.mapRawResponse=null;f.rows=[];});
+  renderQueue(); runMappings(failed);
+});
+
+async function runMappings(toMap){
+  if(!toMap.length)return;
+  const btn=document.getElementById("runBtn"); btn.disabled=true;
+  const af=fields.filter(f=>f.name.trim());
+  const allFN=af.map(f=>f.name);
+  const kwN=af.filter(f=>f.keyword).map(f=>f.name);
+  const projFN=af.filter(f=>f.projectField).map(f=>f.name);
+  const baseFN=af.filter(f=>!f.projectField).map(f=>f.name);
+  document.getElementById("progressWrap").style.display="block";
+
+  for(let i=0;i<toMap.length;i++){
+    const entry=toMap[i];
+    entry.status="mapping"; renderQueue();
+    setProgress(i,toMap.length,`Mapping ${i+1} of ${toMap.length}: ${entry.name}`);
+    try{
+      const CHUNK=24000;
+      const text=entry.rawText;
+      const chunks=[];
+      if(text.length<=CHUNK){
+        chunks.push(text);
+      } else {
+        let pos=0;
+        while(pos<text.length){
+          let end=Math.min(pos+CHUNK,text.length);
+          if(end<text.length){const b=text.lastIndexOf("\n\n",end);if(b>pos)end=b;}
+          chunks.push(text.slice(pos,end)); pos=end;
+        }
+      }
+
+      let allRows=[];
+      for(let ci=0;ci<chunks.length;ci++){
+        setProgress(i,toMap.length,`Mapping ${i+1}/${toMap.length}: ${entry.name}${chunks.length>1?` (chunk ${ci+1}/${chunks.length})`:""}`);
+        const chunkNote=chunks.length>1?`This is chunk ${ci+1} of ${chunks.length}. Extract all records in this chunk only.`:"";
+        const prompt=buildPrompt(allFN,kwN,projFN,baseFN,chunks[ci],chunkNote);
+        const res=await fetch(API_URL,{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:16000,messages:[{role:"user",content:prompt}]})
+        });
+        if(!res.ok){const t=await res.text();throw new Error(`API HTTP ${res.status}: ${t.slice(0,300)}`);}
+        const data=await res.json();
+        if(data.error)throw new Error(`API error: ${data.error.type} — ${data.error.message}`);
+        const raw=data.content.map(c=>c.text||"").join("").trim();
+        entry.mapRawResponse=(entry.mapRawResponse||"")+(ci>0?"\n---CHUNK"+ci+"---\n":"")+raw;
+        const clean=raw.replace(/```json[\s\S]*?```/g,m=>m.slice(7,-3)).replace(/```/g,"").trim();
+        const arrMatch=clean.match(/\[[\s\S]*/);
+        if(!arrMatch)throw new Error(`Chunk ${ci+1}: AI did not return a JSON array. Preview: "${clean.slice(0,200)}"`);
+        let jsonStr=arrMatch[0];
+        let parsed;
+        try{parsed=JSON.parse(jsonStr);}
+        catch(e){
+          jsonStr=jsonStr.replace(/,\s*\{[^}]*$/,"").replace(/,?\s*$/,"")+"]";
+          try{parsed=JSON.parse(jsonStr);}
+          catch(e2){throw new Error(`Chunk ${ci+1} cut off and unrecoverable: ${e2.message}`);}
+        }
+        const chunkRows=Array.isArray(parsed)?parsed:[parsed];
+        if(ci>0&&allRows.length>0){
+          const empF=allFN.filter(f=>!projFN.includes(f)&&f!=="Doc Type");
+          const first=allRows[0];
+          chunkRows.forEach(row=>{empF.forEach(f=>{if((row[f]==null||row[f]==="")&&first[f]!=null)row[f]=first[f];});});
+        }
+        allRows=allRows.concat(chunkRows);
+      }
+
+      const seen=new Set();
+      entry.rows=allRows.filter(row=>{
+        const k=`${row["Employee Name"]||""}||${row["Exp Project Name"]||""}||${row["Project Name"]||""}`;
+        if(seen.has(k))return false; seen.add(k); return true;
+      });
+      entry.status="done";
+    }catch(e){entry.status="err";entry.mapError=e.message;}
+    renderQueue();
+  }
+
+  setProgress(toMap.length,toMap.length,"✅ All done!");
+  renderSheet(fields.filter(f=>f.name.trim()));
+  renderDiagnostics(); renderRawTabs();
+  document.getElementById("resultsCard").style.display="block";
+  document.getElementById("resultsCard").scrollIntoView({behavior:"smooth"});
+  const failed=fileQueue.filter(f=>f.status==="err").length;
+  setStatus("runStatus",`✅ Complete.${failed>0?` ⚠ ${failed} failed — see Failures tab.`:" All succeeded!"}`,"ok");
+  updateFailBadge(); btn.disabled=false;
+}
+
+function buildPrompt(allFN,kwN,projFN,baseFN,rawText,chunkNote=""){
+  return `You are a data extraction assistant for an architecture/engineering firm. Process the InDesign document text below.
+${chunkNote?`\nNOTE: ${chunkNote}\n`:""}
+STEP 1 — Detect doc type: PROJECT SHEET (about projects: descriptions, consultants, costs, locations) or EMPLOYEE RESUME (about a person: name, title, education, project experience list).
+
+STEP 2 — Build rows:
+
+IF PROJECT SHEET:
+- One row per project found (split on section headers, dividers, or repeated structure).
+- Set "Doc Type" = "Project Sheet". Leave project-experience fields null.
+
+IF EMPLOYEE RESUME:
+- One row per project in the experience section.
+- Repeat employee-level fields on every row.
+- Fill project-experience fields per project entry.
+- Set "Doc Type" = "Employee Resume".
+
+BASE FIELDS: ${baseFN.map(f=>`"${f}"`).join(", ")}
+PROJECT-EXPERIENCE FIELDS (employee resume rows only): ${projFN.map(f=>`"${f}"`).join(", ")}
+KEYWORD FIELDS (extract precisely): ${kwN.map(f=>`"${f}"`).join(", ")}
+
+Rules:
+- Return ONLY a valid JSON array. No markdown, no explanation, no preamble.
+- Every row must have ALL keys: ${allFN.map(f=>`"${f}"`).join(", ")}
+- null for not found / not applicable.
+- "Exp Project Highlights" and "Project Highlights": join bullets with " | "
+- "Description": main narrative paragraph — look for bio text, project narrative, scope paragraphs, and unlabeled descriptive paragraphs. Do not skip descriptions just because they lack a header.
+- OFF-CANVAS sections: associate with nearest record.
+- Do NOT bleed data between records.
+
+DOCUMENT TEXT:
+${rawText}`;
+}
+
+function setProgress(done,total,label){
+  document.getElementById("progressLabel").textContent=label;
+  document.getElementById("progressBar").style.width=Math.round((done/Math.max(total,1))*100)+"%";
+}
+
+function renderDiagnostics(){
+  const failed=fileQueue.filter(f=>f.status==="err");
+  document.getElementById("diagSummary").textContent=failed.length?`${failed.length} file(s) failed.`:"✅ No failures!";
+  document.getElementById("diagSummary").className="status "+(failed.length?"err":"ok");
+  const list=document.getElementById("diagList"); list.innerHTML="";
+  failed.forEach(entry=>{
+    const err=entry.mapError||entry.parseError||"Unknown error";
+    const div=document.createElement("div"); div.className="diag-item";
+    div.innerHTML=`
+      <div class="diag-header">
+        <span class="diag-fname">📄 ${esc(entry.name)}</span>
+        <span class="diag-badge">${entry.mapError?"Mapping Error":"Parse Error"}</span>
+        <span class="diag-chevron">▼</span>
+      </div>
+      <div class="diag-body">
+        <div class="diag-section"><div class="diag-section-label">Error Message</div><div class="diag-value err-val">${esc(err)}</div></div>
+        ${entry.mapRawResponse?`<div class="diag-section"><div class="diag-section-label">Raw AI Response</div><div class="diag-value">${esc(entry.mapRawResponse.slice(0,800))}</div></div>`:""}
+        ${entry.rawText?`<div class="diag-section"><div class="diag-section-label">Extracted Text Preview</div><div class="diag-value">${esc(entry.rawText.slice(0,400))}</div></div>`:""}
+        <div class="diag-section"><div class="diag-section-label">Suggested Fix</div><div class="diag-value">${esc(suggestFix(entry))}</div></div>
+        ${entry.rawText&&entry.mapError?`<button class="btn btn-red btn-sm" style="margin-top:6px" data-retry="${esc(entry.name)}">↺ Retry This File</button>`:""}
+      </div>`;
+    div.querySelector(".diag-header").addEventListener("click",()=>{
+      const b=div.querySelector(".diag-body"),c=div.querySelector(".diag-chevron");
+      b.classList.toggle("open"); c.textContent=b.classList.contains("open")?"▲":"▼";
+    });
+    const rb=div.querySelector("[data-retry]");
+    if(rb) rb.addEventListener("click",()=>{
+      const e=fileQueue.find(f=>f.name===entry.name);
+      if(e){e.status="ready";e.mapError=null;e.mapRawResponse=null;e.rows=[];renderQueue();runMappings([e]);}
+    });
+    list.appendChild(div);
+  });
+  updateFailBadge();
+}
+function suggestFix(entry){
+  const err=entry.mapError||entry.parseError||"";
+  if(!entry.rawText)return"IDML parse failed. Re-export from InDesign as IDML.";
+  if(err.includes("JSON")||err.includes("array"))return"AI returned malformed JSON. Retry — large docs sometimes get cut off.";
+  if(err.includes("429")||err.includes("rate"))return"Rate limit hit. Wait 30–60s and retry.";
+  if(err.includes("500")||err.includes("529"))return"Anthropic server error — transient, retry now.";
+  if(err.includes("HTTP 4"))return"API request error. Refresh and try again.";
+  return"Retry the file. If it persists, check the Raw Text tab for garbled content.";
+}
+function updateFailBadge(){
+  const n=fileQueue.filter(f=>f.status==="err").length;
+  document.getElementById("failBadge").textContent=n>0?` (${n})`:"";
+}
+
+document.getElementById("adjustBtn").addEventListener("click",applyAdjustment);
+document.getElementById("undoBtn").addEventListener("click",()=>{
+  if(!undoStack.length)return;
+  const snap=undoStack.pop();
+  fileQueue.forEach(f=>{if(snap[f.name])f.rows=snap[f.name];});
+  renderSheet(fields.filter(f=>f.name.trim()));
+  document.getElementById("undoBtn").disabled=undoStack.length===0;
+  addAdjustLog("↩ Undo applied — previous data restored.","ai");
+});
+document.getElementById("adjustInput").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")applyAdjustment();});
+
+async function applyAdjustment(){
+  const inp=document.getElementById("adjustInput");
+  const instruction=inp.value.trim();
+  if(!instruction)return;
+  const done=fileQueue.filter(f=>f.status==="done"&&f.rows.length);
+  if(!done.length){setStatus("adjustStatus","No mapped data to adjust.","err");return;}
+  setStatus("adjustStatus","✨ Applying...","loading");
+  document.getElementById("adjustBtn").disabled=true;
+  addAdjustLog(instruction,"user");
+  const snap={};
+  done.forEach(f=>{snap[f.name]=JSON.parse(JSON.stringify(f.rows));});
+  undoStack.push(snap);
+  document.getElementById("undoBtn").disabled=false;
+  const af=fields.filter(f=>f.name.trim());
+  const currentData=done.map(f=>({file:f.name,rows:f.rows}));
+  const prompt=`Apply this instruction to the dataset: "${instruction}"
+Fields: ${af.map(f=>f.name).join(", ")}
+Return ONLY a JSON array: [{"file":"name.idml","rows":[{...},...]},...]. No markdown, no explanation.
+DATA: ${JSON.stringify(currentData,null,1).slice(0,12000)}`;
+  try{
+    const res=await fetch(API_URL,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:4000,messages:[{role:"user",content:prompt}]})
+    });
+    if(!res.ok)throw new Error(`API HTTP ${res.status}`);
+    const data=await res.json();
+    if(data.error)throw new Error(data.error.message);
+    const raw=data.content.map(c=>c.text||"").join("").trim();
+    const arrMatch=raw.replace(/```json|```/g,"").trim().match(/\[[\s\S]*\]/);
+    if(!arrMatch)throw new Error("AI did not return a valid JSON array.");
+    const updated=JSON.parse(arrMatch[0]);
+    updated.forEach(u=>{const f=fileQueue.find(f=>f.name===u.file);if(f&&u.rows)f.rows=u.rows;});
+    renderSheet(af);
+    setStatus("adjustStatus","✅ Applied!","ok");
+    addAdjustLog("✅ Spreadsheet updated. Use Undo to revert.","ai");
+    inp.value="";
+  }catch(e){
+    undoStack.pop();
+    if(!undoStack.length)document.getElementById("undoBtn").disabled=true;
+    setStatus("adjustStatus","❌ "+e.message,"err");
+    addAdjustLog("❌ "+e.message,"err");
+  }
+  document.getElementById("adjustBtn").disabled=false;
+}
+function addAdjustLog(msg,type){
+  const log=document.getElementById("adjustLog");
+  const div=document.createElement("div"); div.className="adjust-msg "+type;
+  div.textContent=msg; log.appendChild(div); log.scrollTop=log.scrollHeight;
+}
+
+function renderSheet(af){
+  const thead=document.getElementById("tableHead"),tbody=document.getElementById("tableBody");
+  const doneFiles=fileQueue.filter(f=>f.status==="done");
+  const totalRows=doneFiles.reduce((s,f)=>s+f.rows.length,0);
+  const failed=fileQueue.filter(f=>f.status==="err").length;
+  document.getElementById("summaryBar").innerHTML=
+    `<span><b>${doneFiles.length}</b> file${doneFiles.length!==1?"s":""}</span>
+     <span><b>${totalRows}</b> total row${totalRows!==1?"s":""}</span>
+     ${failed?`<span style="color:#f85149"><b>${failed}</b> failed</span>`:""}
+     <span><b>${af.length}</b> fields</span>`;
+  const hr=document.createElement("tr");
+  ["File","#",...af.map(f=>f.name)].forEach((n,i)=>{
+    const th=document.createElement("th"); th.textContent=n;
+    th.className=i<2?"meta-col":af[i-2].projectField?"proj-col":af[i-2].keyword?"kw-col":"";
+    hr.appendChild(th);
+  });
+  thead.innerHTML=""; thead.appendChild(hr);
+  tbody.innerHTML="";
+  doneFiles.forEach(entry=>{
+    entry.rows.forEach((row,ri)=>{
+      const tr=document.createElement("tr");
+      const isEmp=(row["Doc Type"]||"").toLowerCase().includes("employee");
+      tr.className=(ri===0?"first-of-file ":"")+(isEmp?"emp-proj-row":"");
+      const ftd=document.createElement("td"); ftd.className="file-col";
+      ftd.textContent=ri===0?entry.name.replace(".idml",""):""; ftd.title=entry.name; tr.appendChild(ftd);
+      const rtd=document.createElement("td"); rtd.className="rec-col"; rtd.textContent=entry.rows.length>1?(ri+1):""; tr.appendChild(rtd);
+      af.forEach(f=>{
+        const td=document.createElement("td"); const val=row[f.name];
+        if(val!=null&&val!==""){
+          td.textContent=val;
+          if(f.name==="Doc Type")td.className=isEmp?"type-col-employee":"type-col-project";
+          else if(f.projectField)td.className="proj-cell";
+          else if(f.keyword)td.className="kw-cell";
+        }else{td.textContent="—";td.className="empty-cell";}
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  });
+}
+
+function renderRawTabs(){
+  const wrap=document.getElementById("rawFileTabs"); wrap.innerHTML="";
+  fileQueue.filter(f=>f.rawText).forEach((f,i)=>{
+    const btn=document.createElement("button"); btn.className="btn btn-secondary btn-sm";
+    btn.textContent=f.name.replace(".idml","");
+    btn.addEventListener("click",()=>{
+      document.getElementById("rawText").textContent=f.rawText;
+      wrap.querySelectorAll("button").forEach(b=>{b.style.borderColor="";b.style.color="";});
+      btn.style.borderColor="#58a6ff"; btn.style.color="#58a6ff";
+    });
+    if(i===0){btn.style.borderColor="#58a6ff";btn.style.color="#58a6ff";document.getElementById("rawText").textContent=f.rawText;}
+    wrap.appendChild(btn);
+  });
+}
+
+function showTab(t){
+  ["sheet","diag","adjust","raw"].forEach(id=>{
+    document.getElementById(id+"View").style.display=t===id?"block":"none";
+    document.getElementById("tab"+id.charAt(0).toUpperCase()+id.slice(1)).className="tab"+(t===id?" active":"");
+  });
+}
+
+document.getElementById("exportCsvBtn").addEventListener("click",()=>{
+  try{
+    const af=fields.filter(f=>f.name.trim());
+    const done=fileQueue.filter(f=>f.status==="done"&&f.rows.length);
+    if(!done.length){alert("No mapped data yet. Run AI Mapping first.");return;}
+    const header=["File","Row #",...af.map(f=>f.name)];
+    const rows=[];
+    done.forEach(e=>e.rows.forEach((row,ri)=>rows.push([
+      e.name.replace(".idml",""),
+      e.rows.length>1?(ri+1):"",
+      ...af.map(f=>{const v=row[f.name];return v!=null?v:"";})
+    ])));
+    const csv=[header,...rows].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
+    const a=document.createElement("a");
+    a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);
+    a.download="mapped_fields.csv";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }catch(e){alert("CSV export failed: "+e.message);}
+});
+
+document.getElementById("exportJsonBtn").addEventListener("click",()=>{
+  try{
+    const done=fileQueue.filter(f=>f.status==="done"&&f.rows.length);
+    if(!done.length){alert("No mapped data yet. Run AI Mapping first.");return;}
+    const json=JSON.stringify(done.flatMap(e=>e.rows.map((row,ri)=>({file:e.name,rowIndex:ri+1,...row}))),null,2);
+    const a=document.createElement("a");
+    a.href="data:application/json;charset=utf-8,"+encodeURIComponent(json);
+    a.download="mapped_fields.json";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }catch(e){alert("JSON export failed: "+e.message);}
+});
+
+function setStatus(id,msg,type){const el=document.getElementById(id);el.textContent=msg;el.className="status "+(type||"");}
+renderFields();
+</script>
+</body>
+</html>
